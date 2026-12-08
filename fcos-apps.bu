@@ -1,5 +1,10 @@
 variant: fcos
 version: 1.6.0
+kernel_arguments:
+  should_exist:
+    - rd.driver.blacklist=nouveau,nova_core
+    - modprobe.blacklist=nouveau,nova_core
+    - nvidia-drm.modeset=1
 passwd:
   users:
     - name: core
@@ -35,6 +40,28 @@ storage:
         inline: |
           # This config file enables a /dev/zram0 device with the default settings
           [zram0]
+    - path: /etc/yum.repos.d/nvidia-container-toolkit.repo
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          [nvidia-container-toolkit]
+          name=nvidia-container-toolkit
+          baseurl=https://nvidia.github.io/libnvidia-container/stable/rpm/$basearch
+          repo_gpgcheck=1
+          gpgcheck=0
+          enabled=1
+          gpgkey=https://nvidia.github.io/libnvidia-container/gpgkey
+          sslverify=1
+          sslcacert=/etc/pki/tls/certs/ca-bundle.crt
+    - path: /etc/modules-load.d/nvidia.conf
+      mode: 0644
+      overwrite: true
+      contents:
+        inline: |
+          nvidia
+          nvidia_uvm
+          nvidia_drm
 
 systemd:
   units:
@@ -61,7 +88,7 @@ systemd:
           -p 9000:9000 \
           --network frontend \
           --security-opt label=disable \
-          -v /run/docker.sock:/var/run/docker.sock:z \
+          -v /var/run/docker.sock:/var/run/docker.sock:z \
           -v portainer_data:/data \
           --label traefik.enable=true \
           --label traefik.http.routers.portainer.rule=Host(`portainer.apps.home.elvisdiniz.com`) \
@@ -188,7 +215,6 @@ systemd:
 
         [Install]
         WantedBy=docker.service
-    # Installing qemu-guest-agent as a layered package with rpm-ostree
     - name: rpm-ostree-install-qemu-guest-agent.service
       enabled: true
       contents: |
@@ -196,26 +222,59 @@ systemd:
         Description=Layer qemu-guest-agent with rpm-ostree
         Wants=network-online.target
         After=network-online.target
-        # We run before `zincati.service` to avoid conflicting rpm-ostree
-        # transactions.
         Before=zincati.service
         ConditionPathExists=!/var/lib/%N.stamp
 
         [Service]
         Type=oneshot
         RemainAfterExit=yes
-        # `--allow-inactive` ensures that rpm-ostree does not return an error
-        # if the package is already installed. This is useful if the package is
-        # added to the root image in a future Fedora CoreOS release as it will
-        # prevent the service from failing.
         ExecStart=/usr/bin/rpm-ostree install -y --allow-inactive qemu-guest-agent
         ExecStart=/bin/touch /var/lib/%N.stamp
         ExecStart=/bin/systemctl --no-block reboot
 
         [Install]
         WantedBy=multi-user.target
+    - name: rpm-ostree-install-nvidia-580xx.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Layer legacy NVIDIA 580xx drivers, CUDA libs, and Container Toolkit
+        Wants=network-online.target
+        After=network-online.target rpm-ostree-install-qemu-guest-agent.service
+        Before=zincati.service
+        ConditionPathExists=!/var/lib/%N.stamp
 
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/bin/sh -c 'FEDORA_VER=$(rpm -E %%fedora) && /usr/bin/rpm-ostree install -y --allow-inactive https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VER}.noarch.rpm https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VER}.noarch.rpm akmod-nvidia-580xx xorg-x11-drv-nvidia-580xx xorg-x11-drv-nvidia-580xx-cuda xorg-x11-drv-nvidia-580xx-cuda-libs nvidia-container-toolkit'
+        ExecStart=/bin/touch /var/lib/%N.stamp
+        ExecStart=/bin/systemctl --no-block reboot
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: nvidia-container-runtime-setup.service
+      enabled: true
+      contents: |
+        [Unit]
+        Description=Configure Docker NVIDIA runtime, CDI, and SELinux device access
+        After=network-online.target rpm-ostree-install-nvidia-580xx.service
+        Before=docker.service
+        ConditionPathExists=/usr/bin/nvidia-ctk
+        ConditionPathExists=!/var/lib/%N.stamp
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/sbin/setsebool -P container_use_devices 1
+        ExecStart=/usr/bin/nvidia-ctk runtime configure --runtime=docker
+        ExecStart=/usr/bin/mkdir -p /etc/cdi
+        ExecStart=-/usr/bin/nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+        ExecStart=/bin/touch /var/lib/%N.stamp
+
+        [Install]
+        WantedBy=multi-user.target
     - name: qemu-guest-agent.service
       enabled: true
-    - name: serial-getty@ttyS0.service.service
+    - name: serial-getty@ttyS0.service
       enabled: true

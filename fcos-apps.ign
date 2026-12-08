@@ -2,6 +2,13 @@
   "ignition": {
     "version": "3.5.0"
   },
+  "kernelArguments": {
+    "shouldExist": [
+      "rd.driver.blacklist=nouveau,nova_core",
+      "modprobe.blacklist=nouveau,nova_core",
+      "nvidia-drm.modeset=1"
+    ]
+  },
   "passwd": {
     "users": [
       {
@@ -51,13 +58,31 @@
           "source": "data:;base64,IyBUaGlzIGNvbmZpZyBmaWxlIGVuYWJsZXMgYSAvZGV2L3pyYW0wIGRldmljZSB3aXRoIHRoZSBkZWZhdWx0IHNldHRpbmdzClt6cmFtMF0K"
         },
         "mode": 420
+      },
+      {
+        "overwrite": true,
+        "path": "/etc/yum.repos.d/nvidia-container-toolkit.repo",
+        "contents": {
+          "compression": "gzip",
+          "source": "data:;base64,H4sIAAAAAAAC/5SNQWrEMAxF9z5Ht4mabcEnKaXIihoLO7aRlUBuX0xgFgOzmN3n6z3973LKKjhRLYZSWCerNSexH1dwZ//q7AJ2PjT7aNb6F8ANzptYPMIsFbKEZxm6YcgM2nb4GA9QKTrlVn+3tlFkSn5xj/jpuAx+vcvE13trt+N6zyer/F1+GZmQWM0DG0FLApY7jKYD4RSOsmaeSc39BwAA//9+FQTdGgEAAA=="
+        },
+        "mode": 420
+      },
+      {
+        "overwrite": true,
+        "path": "/etc/modules-load.d/nvidia.conf",
+        "contents": {
+          "compression": "",
+          "source": "data:,nvidia%0Anvidia_uvm%0Anvidia_drm%0A"
+        },
+        "mode": 420
       }
     ]
   },
   "systemd": {
     "units": [
       {
-        "contents": "[Unit]\nDescription=Portainer\nWants=network-online.target\nAfter=network-online.target docker.service\nRequires=docker.service\n\n[Service]\nTimeoutStartSec=0\nRestart=always\nExecStartPre=-/usr/bin/docker stop -t 5 portainer\nExecStartPre=-/usr/bin/docker rm portainer\nExecStartPre=-/usr/bin/docker network create frontend\nExecStartPre=-/usr/bin/docker volume create portainer_data\nExecStartPre=-/usr/bin/docker pull portainer/portainer-ce:sts\nExecStart=/usr/bin/docker run --rm \\\n  --name portainer \\\n  -p 9443:9443 \\\n  -p 9000:9000 \\\n  --network frontend \\\n  --security-opt label=disable \\\n  -v /run/docker.sock:/var/run/docker.sock:z \\\n  -v portainer_data:/data \\\n  --label traefik.enable=true \\\n  --label traefik.http.routers.portainer.rule=Host(`portainer.apps.home.elvisdiniz.com`) \\\n  --label traefik.http.routers.portainer.entrypoints=websecure \\\n  --label traefik.http.routers.portainer.tls=true \\\n  --label traefik.http.services.portainer.loadbalancer.server.port=9000 \\\n  portainer/portainer-ce:sts\nExecStop=/usr/bin/docker stop -t 5 portainer\nExecStopPost=-/usr/bin/docker rm portainer\n\n[Install]\nWantedBy=multi-user.target\n",
+        "contents": "[Unit]\nDescription=Portainer\nWants=network-online.target\nAfter=network-online.target docker.service\nRequires=docker.service\n\n[Service]\nTimeoutStartSec=0\nRestart=always\nExecStartPre=-/usr/bin/docker stop -t 5 portainer\nExecStartPre=-/usr/bin/docker rm portainer\nExecStartPre=-/usr/bin/docker network create frontend\nExecStartPre=-/usr/bin/docker volume create portainer_data\nExecStartPre=-/usr/bin/docker pull portainer/portainer-ce:sts\nExecStart=/usr/bin/docker run --rm \\\n  --name portainer \\\n  -p 9443:9443 \\\n  -p 9000:9000 \\\n  --network frontend \\\n  --security-opt label=disable \\\n  -v /var/run/docker.sock:/var/run/docker.sock:z \\\n  -v portainer_data:/data \\\n  --label traefik.enable=true \\\n  --label traefik.http.routers.portainer.rule=Host(`portainer.apps.home.elvisdiniz.com`) \\\n  --label traefik.http.routers.portainer.entrypoints=websecure \\\n  --label traefik.http.routers.portainer.tls=true \\\n  --label traefik.http.services.portainer.loadbalancer.server.port=9000 \\\n  portainer/portainer-ce:sts\nExecStop=/usr/bin/docker stop -t 5 portainer\nExecStopPost=-/usr/bin/docker rm portainer\n\n[Install]\nWantedBy=multi-user.target\n",
         "enabled": true,
         "name": "portainer.service"
       },
@@ -101,9 +126,19 @@
         "name": "var-mnt-books.mount"
       },
       {
-        "contents": "[Unit]\nDescription=Layer qemu-guest-agent with rpm-ostree\nWants=network-online.target\nAfter=network-online.target\n# We run before `zincati.service` to avoid conflicting rpm-ostree\n# transactions.\nBefore=zincati.service\nConditionPathExists=!/var/lib/%N.stamp\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\n# `--allow-inactive` ensures that rpm-ostree does not return an error\n# if the package is already installed. This is useful if the package is\n# added to the root image in a future Fedora CoreOS release as it will\n# prevent the service from failing.\nExecStart=/usr/bin/rpm-ostree install -y --allow-inactive qemu-guest-agent\nExecStart=/bin/touch /var/lib/%N.stamp\nExecStart=/bin/systemctl --no-block reboot\n\n[Install]\nWantedBy=multi-user.target\n",
+        "contents": "[Unit]\nDescription=Layer qemu-guest-agent with rpm-ostree\nWants=network-online.target\nAfter=network-online.target\nBefore=zincati.service\nConditionPathExists=!/var/lib/%N.stamp\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/bin/rpm-ostree install -y --allow-inactive qemu-guest-agent\nExecStart=/bin/touch /var/lib/%N.stamp\nExecStart=/bin/systemctl --no-block reboot\n\n[Install]\nWantedBy=multi-user.target\n",
         "enabled": true,
         "name": "rpm-ostree-install-qemu-guest-agent.service"
+      },
+      {
+        "contents": "[Unit]\nDescription=Layer legacy NVIDIA 580xx drivers, CUDA libs, and Container Toolkit\nWants=network-online.target\nAfter=network-online.target rpm-ostree-install-qemu-guest-agent.service\nBefore=zincati.service\nConditionPathExists=!/var/lib/%N.stamp\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/bin/sh -c 'FEDORA_VER=$(rpm -E %%fedora) \u0026\u0026 /usr/bin/rpm-ostree install -y --allow-inactive https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VER}.noarch.rpm https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VER}.noarch.rpm akmod-nvidia-580xx xorg-x11-drv-nvidia-580xx xorg-x11-drv-nvidia-580xx-cuda xorg-x11-drv-nvidia-580xx-cuda-libs nvidia-container-toolkit'\nExecStart=/bin/touch /var/lib/%N.stamp\nExecStart=/bin/systemctl --no-block reboot\n\n[Install]\nWantedBy=multi-user.target\n",
+        "enabled": true,
+        "name": "rpm-ostree-install-nvidia-580xx.service"
+      },
+      {
+        "contents": "[Unit]\nDescription=Configure Docker NVIDIA runtime, CDI, and SELinux device access\nAfter=network-online.target rpm-ostree-install-nvidia-580xx.service\nBefore=docker.service\nConditionPathExists=/usr/bin/nvidia-ctk\nConditionPathExists=!/var/lib/%N.stamp\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/setsebool -P container_use_devices 1\nExecStart=/usr/bin/nvidia-ctk runtime configure --runtime=docker\nExecStart=/usr/bin/mkdir -p /etc/cdi\nExecStart=-/usr/bin/nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml\nExecStart=/bin/touch /var/lib/%N.stamp\n\n[Install]\nWantedBy=multi-user.target\n",
+        "enabled": true,
+        "name": "nvidia-container-runtime-setup.service"
       },
       {
         "enabled": true,
@@ -111,7 +146,7 @@
       },
       {
         "enabled": true,
-        "name": "serial-getty@ttyS0.service.service"
+        "name": "serial-getty@ttyS0.service"
       }
     ]
   }
